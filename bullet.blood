@@ -1,0 +1,308 @@
+/// One Bullet: one shot that bounces. Clear the room, or go and get it back.
+/// State: 80 x, 81 y, 82 facing, 83 bullet out, 84 bullet moving, 85 bx, 86 by, 87 bvx, 88 bvy,
+/// 89 bounces, 90 bullet age, 91 room, 92 shots, 93 lives, 94 grace time.
+/// Walls from 100 as (x, y, w, h) in pixels. Foes from 130 as (kind, x, y, reload, wander, turn
+/// time, turn angle), kinds 1 chaser, 2 gunner. Their shots from 190 as (on, x, y, vx, vy).
+/// Events: 1 shot, 2 bounce, 3 foe hit (value: bounces), 4 picked up, 5 room cleared, 6 foe fired,
+/// 7 life lost. Over: 1 out of lives, 2 every room cleared.
+namespace bullet
+
+const LEN: u64 = 320
+const T: f32 = 40.0
+const ROOM_N: f32 = 10.0
+const WALL: u64 = 100
+const WALL_N: u64 = 5
+const FOE: u64 = 130
+const FOE_N: u64 = 6
+const SHOT: u64 = 190
+const SHOT_N: u64 = 24
+
+/// Ten rooms of five walls, each (x, y, w, h) in tiles.
+const WALLS: [f32; 200] = [
+    0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+    4.0, 7.0, 4.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+    3.0, 5.0, 1.0, 5.0, 8.0, 5.0, 1.0, 5.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+    2.0, 6.0, 3.0, 1.0, 7.0, 6.0, 3.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+    5.0, 3.0, 2.0, 2.0, 2.0, 8.0, 2.0, 2.0, 8.0, 8.0, 2.0, 2.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+    3.0, 4.0, 6.0, 1.0, 3.0, 4.0, 1.0, 4.0, 8.0, 4.0, 1.0, 4.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+    1.0, 5.0, 4.0, 1.0, 7.0, 5.0, 4.0, 1.0, 4.0, 9.0, 4.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+    3.0, 3.0, 1.0, 1.0, 8.0, 3.0, 1.0, 1.0, 5.0, 6.0, 2.0, 1.0, 3.0, 9.0, 1.0, 1.0, 8.0, 9.0, 1.0, 1.0,
+    2.0, 4.0, 1.0, 6.0, 5.0, 2.0, 1.0, 5.0, 8.0, 4.0, 1.0, 6.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+    3.0, 3.0, 2.0, 1.0, 7.0, 3.0, 2.0, 1.0, 5.0, 6.0, 2.0, 2.0, 2.0, 9.0, 2.0, 1.0, 8.0, 9.0, 2.0, 1.0,
+]
+
+/// Ten rooms of six foes, each (kind, x, y) in tiles.
+const FOES: [f32; 180] = [
+    1.0, 6.0, 3.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+    1.0, 3.0, 3.0, 1.0, 8.0, 3.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+    1.0, 6.0, 3.0, 1.0, 6.0, 7.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+    1.0, 2.0, 3.0, 2.0, 9.0, 3.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+    1.0, 2.0, 2.0, 1.0, 9.0, 2.0, 1.0, 6.0, 7.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+    1.0, 2.0, 2.0, 1.0, 9.0, 2.0, 2.0, 5.5, 6.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+    1.0, 2.0, 3.0, 1.0, 9.0, 3.0, 1.0, 6.0, 7.0, 2.0, 6.0, 2.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+    1.0, 2.0, 2.0, 1.0, 9.0, 2.0, 1.0, 6.0, 4.0, 1.0, 2.0, 7.0, 2.0, 9.0, 6.0, 0.0, 0.0, 0.0,
+    1.0, 3.0, 3.0, 1.0, 7.0, 3.0, 1.0, 10.0, 3.0, 1.0, 6.0, 8.0, 2.0, 10.0, 7.0, 0.0, 0.0, 0.0,
+    1.0, 2.0, 2.0, 1.0, 9.0, 2.0, 1.0, 6.0, 2.0, 1.0, 1.5, 6.0, 2.0, 10.0, 6.0, 2.0, 6.0, 4.0,
+]
+
+priv fn wall_at(g: [f32], x: f32, y: f32) -> bool {
+    if x < T || x > 440.0 || y < 60.0 || y > 600.0 { return true }
+    let i: u64 = 0
+    while i < WALL_N {
+        let p: u64 = WALL + i * 4
+        if x > g[p] && x < g[p] + g[p + 2] && y > g[p + 1] && y < g[p + 1] + g[p + 3] { return true }
+        i += 1
+    }
+    return false
+}
+
+/// Whether a circle would overlap a wall, tested at eight points on its edge.
+pub fn blocked(g: [f32], x: f32, y: f32, r: f32) -> bool {
+    let i: u64 = 0
+    while i < 8 {
+        let a: f32 = i.to_f32() * 0.7853982
+        if wall_at(g, x + std.f32.cos(a) * r, y + std.f32.sin(a) * r) { return true }
+        i += 1
+    }
+    return false
+}
+
+/// Moves the pair at `p` one axis at a time, so walls are slid along.
+priv fn walk(mut g: [f32], p: u64, dx: f32, dy: f32, r: f32) {
+    if !blocked(g, g[p] + dx, g[p + 1], r) { g[p] = g[p] + dx }
+    if !blocked(g, g[p], g[p + 1] + dy, r) { g[p + 1] = g[p + 1] + dy }
+}
+
+priv fn load(mut g: [f32]) {
+    let room: u64 = g[91].to_u64()
+    g[80] = 240.0
+    g[81] = 560.0
+    g[82] = kit.TAU * -0.25
+    g[83] = 0.0
+    g[94] = 0.9
+    let i: u64 = 0
+    while i < WALL_N * 4 {
+        g[WALL + i] = WALLS[room * WALL_N * 4 + i] * T
+        i += 1
+    }
+    i = 0
+    while i < FOE_N {
+        let p: u64 = FOE + i * 7
+        let q: u64 = room * FOE_N * 3 + i * 3
+        g[p] = FOES[q]
+        g[p + 1] = FOES[q + 1] * T + 20.0
+        g[p + 2] = FOES[q + 2] * T + 20.0
+        g[p + 3] = kit.range(mut g, 1.0, 2.0)
+        g[p + 4] = kit.rnd(mut g) * kit.TAU
+        g[p + 5] = 0.0
+        i += 1
+    }
+    i = 0
+    while i < SHOT_N {
+        g[SHOT + i * 5] = 0.0
+        i += 1
+    }
+}
+
+priv fn lose_life(mut g: [f32]) {
+    kit.emit(mut g, 7.0, g[80], g[81], 0.0)
+    g[93] = g[93] - 1.0
+    if g[93] <= 0.0 { g[4] = 1.0 } else { load(mut g) }
+}
+
+priv fn shoot(mut g: [f32], a: f32) {
+    g[83] = 1.0
+    g[84] = 1.0
+    g[85] = g[80]
+    g[86] = g[81]
+    g[87] = std.f32.cos(a) * 620.0
+    g[88] = std.f32.sin(a) * 620.0
+    g[89] = 0.0
+    g[90] = 0.0
+    g[82] = a
+    g[92] = g[92] + 1.0
+    kit.emit(mut g, 1.0, g[80], g[81], 0.0)
+}
+
+priv fn hit_foes(mut g: [f32]) {
+    let i: u64 = 0
+    while i < FOE_N {
+        let p: u64 = FOE + i * 7
+        if g[p] > 0.0 {
+            if kit.dist(g[p + 1], g[p + 2], g[85], g[86]) < 18.0 {
+                g[p] = 0.0
+                kit.emit(mut g, 3.0, g[p + 1], g[p + 2], g[89])
+            }
+        }
+        i += 1
+    }
+}
+
+/// Moves the bullet in quarter steps so it cannot pass through a wall.
+priv fn ricochet(mut g: [f32], dt: f32) {
+    let s: f32 = dt * 0.25
+    let i: u64 = 0
+    while i < 4 {
+        let hit: bool = false
+        if wall_at(g, g[85] + g[87] * s, g[86]) {
+            g[87] = g[87] * -1.0
+            hit = true
+        } else {
+            g[85] = g[85] + g[87] * s
+        }
+        if wall_at(g, g[85], g[86] + g[88] * s) {
+            g[88] = g[88] * -1.0
+            hit = true
+        } else {
+            g[86] = g[86] + g[88] * s
+        }
+        if hit {
+            g[89] = g[89] + 1.0
+            kit.emit(mut g, 2.0, g[85], g[86], g[89])
+        }
+        hit_foes(mut g)
+        i += 1
+    }
+    if g[89] >= 7.0 || g[90] > 3.0 { g[84] = 0.0 }
+}
+
+priv fn foe_fires(mut g: [f32], x: f32, y: f32, a: f32) {
+    let i: u64 = 0
+    while i < SHOT_N {
+        let p: u64 = SHOT + i * 5
+        if g[p] == 0.0 {
+            g[p] = 1.0
+            g[p + 1] = x
+            g[p + 2] = y
+            g[p + 3] = std.f32.cos(a) * 150.0
+            g[p + 4] = std.f32.sin(a) * 150.0
+            kit.emit(mut g, 6.0, x, y, 0.0)
+            return
+        }
+        i += 1
+    }
+}
+
+/// Heads for the player with a wobble. When a wall stops it, it sidesteps for a while.
+priv fn chase(mut g: [f32], p: u64, a: f32, dt: f32) {
+    g[p + 4] = g[p + 4] + dt * 2.0
+    let v: f32 = (52.0 + g[91] * 3.0) * dt
+    let x: f32 = g[p + 1]
+    let y: f32 = g[p + 2]
+    let b: f32 = if g[p + 5] > 0.0 { g[p + 6] } else { a + std.f32.sin(g[p + 4]) * 0.5 }
+    walk(mut g, p + 1, std.f32.cos(b) * v, std.f32.sin(b) * v, 12.0)
+    if g[p + 5] > 0.0 {
+        g[p + 5] = g[p + 5] - dt
+    } else if kit.dist(x, y, g[p + 1], g[p + 2]) < v * 0.4 {
+        g[p + 5] = 0.9
+        g[p + 6] = if kit.rnd(mut g) < 0.5 { a - 1.6 } else { a + 1.6 }
+    }
+}
+
+/// Moves every foe and shot. Returns whether the player was touched.
+priv fn danger(mut g: [f32], dt: f32) -> bool {
+    let i: u64 = 0
+    while i < FOE_N {
+        let p: u64 = FOE + i * 7
+        if g[p] > 0.0 && g[94] <= 0.0 {
+            let a: f32 = std.f32.atan2(g[81] - g[p + 2], g[80] - g[p + 1])
+            if g[p] == 2.0 {
+                g[p + 3] = g[p + 3] - dt
+                if g[p + 3] <= 0.0 {
+                    g[p + 3] = 2.3
+                    foe_fires(mut g, g[p + 1], g[p + 2], a)
+                }
+            } else {
+                chase(mut g, p, a, dt)
+            }
+            if kit.dist(g[p + 1], g[p + 2], g[80], g[81]) < 22.0 { return true }
+        }
+        i += 1
+    }
+    i = 0
+    while i < SHOT_N {
+        let p: u64 = SHOT + i * 5
+        if g[p] > 0.0 {
+            g[p + 1] = g[p + 1] + g[p + 3] * dt
+            g[p + 2] = g[p + 2] + g[p + 4] * dt
+            if kit.dist(g[p + 1], g[p + 2], g[80], g[81]) < 14.0 { return true }
+            if wall_at(g, g[p + 1], g[p + 2]) { g[p] = 0.0 }
+        }
+        i += 1
+    }
+    return false
+}
+
+priv fn foes_left(g: [f32]) -> bool {
+    let i: u64 = 0
+    while i < FOE_N {
+        if g[FOE + i * 7] > 0.0 { return true }
+        i += 1
+    }
+    return false
+}
+
+@export("bullet_init")
+pub fn bullet_init(mut g: [f32], h: f32, seed: u32) {
+    if g.len() < LEN { return }
+    kit.reset(mut g, LEN, h, seed)
+    g[93] = 5.0
+    load(mut g)
+}
+
+@export("bullet_step")
+pub fn bullet_step(mut g: [f32], dx: f32, dy: f32, keys: u32, px: f32, py: f32, dt: f32) {
+    if g.len() < LEN { return }
+    if g[4] != 0.0 { return }
+    g[5] = 0.0
+    g[2] = g[2] + dt
+    g[94] = g[94] - dt
+    let aim: f32 = std.f32.atan2(py - g[81], px - g[80])
+    if g[83] == 0.0 && kit.has(keys, kit.MOUSE_AIM) { g[82] = aim }
+    if dx != 0.0 || dy != 0.0 {
+        g[82] = std.f32.atan2(dy, dx)
+        walk(mut g, 80, dx * 170.0 * dt, dy * 170.0 * dt, 11.0)
+    }
+    if kit.has(keys, kit.TAP) && g[83] == 0.0 {
+        let a: f32 = if kit.has(keys, kit.TAP_KEY) { g[82] } else { aim }
+        shoot(mut g, a)
+    }
+    if g[83] != 0.0 {
+        g[90] = g[90] + dt
+        if g[84] != 0.0 { ricochet(mut g, dt) }
+        let ready: bool = g[84] == 0.0 || g[90] > 0.35
+        if ready && kit.dist(g[85], g[86], g[80], g[81]) < 24.0 {
+            g[83] = 0.0
+            kit.emit(mut g, 4.0, g[80], g[81], 0.0)
+        }
+    }
+    if !foes_left(g) {
+        g[3] = g[91] + 1.0
+        kit.emit(mut g, 5.0, g[80], g[81], g[3])
+        if g[3] >= ROOM_N {
+            g[4] = 2.0
+            return
+        }
+        g[91] = g[91] + 1.0
+        load(mut g)
+        return
+    }
+    if danger(mut g, dt) { lose_life(mut g) }
+}
+
+/// Jumps to a room; used by tests.
+pub fn go_to(mut g: [f32], room: f32) {
+    g[91] = room
+    load(mut g)
+}
+
+/// Entry point; reaches every export so the linker keeps them.
+@export("bullet_root")
+pub fn root(flag: u32) -> u32 {
+    if flag == 0x4257_4f50 {
+        let g: [f32; 320] = [0.0f32; 320]
+        bullet_init(mut g, 640.0, 1)
+        bullet_step(mut g, 0.0, 0.0, 0, 0.0, 0.0, 0.016)
+    }
+    return 0x4257_4f50
+}

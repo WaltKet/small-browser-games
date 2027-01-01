@@ -1,0 +1,144 @@
+/// Tilt Heist: a runaway safe, a hill and traffic. Cash is the health bar.
+/// State: 80 x, 81 sideways speed, 82 cash, 83 distance, 84 next obstacle, 85 airtime left,
+/// 86 time hurt, 87 road speed. Things on the road from 90 as (kind, x, y, speed, paint),
+/// with kinds 1 car, 2 cone, 3 ramp, 4 cash.
+/// Events: 1 cash, 2 ramp, 3 crash (value: cash lost), 4 kerb.
+namespace heist
+
+const LEN: u64 = 300
+const O: u64 = 90
+const O_N: u64 = 40
+
+priv fn lane(mut g: [f32]) -> f32 {
+    return 105.0 + kit.below(mut g, 5.0) * 67.5
+}
+
+priv fn put(mut g: [f32], kind: f32, x: f32, y: f32) {
+    let i: u64 = 0
+    while i < O_N {
+        let p: u64 = O + i * 5
+        if g[p] == 0.0 {
+            g[p] = kind
+            g[p + 1] = x
+            g[p + 2] = y
+            g[p + 3] = if kind == 1.0 { kit.range(mut g, 30.0, 110.0) } else { 0.0 }
+            g[p + 4] = kit.below(mut g, 5.0)
+            return
+        }
+        i += 1
+    }
+}
+
+priv fn spawn(mut g: [f32]) {
+    let x: f32 = lane(mut g)
+    let y: f32 = g[1] + 60.0
+    let z: f32 = kit.rnd(mut g)
+    if z < 0.58 {
+        put(mut g, 1.0, x, y)
+        if g[2] > 18.0 {
+            if kit.rnd(mut g) < 0.4 {
+                let second: f32 = if x > 240.0 { x - 135.0 } else { x + 135.0 }
+                let gap: f32 = kit.rnd(mut g) * 40.0
+                put(mut g, 1.0, second, y + gap)
+            }
+        }
+    } else if z < 0.7 {
+        put(mut g, 2.0, x, y)
+    } else if z < 0.82 {
+        put(mut g, 3.0, x, y)
+    } else {
+        put(mut g, 4.0, x, y)
+        put(mut g, 4.0, x, y + 38.0)
+        put(mut g, 4.0, x, y + 76.0)
+    }
+}
+
+priv fn spill(mut g: [f32], lost: f32) {
+    g[82] = std.num.max(0.0, g[82] - lost)
+    g[86] = 1.1
+    kit.emit(mut g, 3.0, g[80], g[1] * 0.3, lost)
+    if g[82] <= 0.0 { g[4] = 1.0 }
+}
+
+priv fn touch(mut g: [f32], p: u64) {
+    let kind: f32 = g[p]
+    let a: f32 = std.f32.abs(g[p + 1] - g[80])
+    let b: f32 = std.f32.abs(g[p + 2] - g[1] * 0.3)
+    let grounded: bool = g[85] <= 0.0
+    if kind == 4.0 && grounded && a < 34.0 && b < 30.0 {
+        g[p] = 0.0
+        g[82] = g[82] + 2.0
+        kit.emit(mut g, 1.0, g[p + 1], g[p + 2], 2.0)
+        return
+    }
+    if kind == 3.0 && grounded && a < 38.0 && b < 26.0 {
+        g[85] = 1.0
+        kit.emit(mut g, 2.0, g[80], g[1] * 0.3, 0.0)
+        return
+    }
+    if g[85] > 0.08 || g[86] > 0.0 { return }
+    if kind == 1.0 && a < 39.0 && b < 53.0 {
+        g[81] = if g[80] >= g[p + 1] { 240.0 } else { -240.0 }
+        spill(mut g, 12.0)
+    } else if kind == 2.0 && a < 29.0 && b < 27.0 {
+        g[p] = 0.0
+        spill(mut g, 4.0)
+    }
+}
+
+@export("heist_init")
+pub fn heist_init(mut g: [f32], h: f32, seed: u32) {
+    if g.len() < LEN { return }
+    kit.reset(mut g, LEN, h, seed)
+    g[80] = 240.0
+    g[82] = 50.0
+    g[84] = 0.5
+    g[87] = 230.0
+}
+
+@export("heist_step")
+pub fn heist_step(mut g: [f32], dx: f32, _dy: f32, _keys: u32, _px: f32, _py: f32, dt: f32) {
+    if g.len() < LEN { return }
+    if g[4] != 0.0 { return }
+    g[5] = 0.0
+    g[2] = g[2] + dt
+    g[87] = 230.0 + std.num.min(300.0, g[2] * 5.0)
+    g[83] = g[83] + g[87] * dt
+    g[3] = std.f32.floor(g[83] / 20.0)
+    g[81] = kit.limit((g[81] + dx * 1050.0 * dt) * (1.0 - 1.5 * dt), -360.0, 360.0)
+    g[80] = g[80] + g[81] * dt
+    if g[80] < 94.0 || g[80] > 386.0 {
+        g[80] = kit.limit(g[80], 94.0, 386.0)
+        g[81] = g[81] * -0.55
+        kit.emit(mut g, 4.0, g[80], g[1] * 0.3, 0.0)
+    }
+    g[85] = std.num.max(0.0, g[85] - dt)
+    g[86] = std.num.max(0.0, g[86] - dt)
+    g[84] = g[84] - dt
+    if g[84] <= 0.0 {
+        g[84] = kit.range(mut g, 0.55, 0.85) * std.num.max(0.5, 1.0 - g[2] * 0.006)
+        spawn(mut g)
+    }
+    let i: u64 = 0
+    while i < O_N {
+        let p: u64 = O + i * 5
+        if g[p] > 0.0 {
+            g[p + 2] = g[p + 2] - (g[87] - g[p + 3] * 0.6) * dt
+            touch(mut g, p)
+            if g[4] != 0.0 { return }
+            if g[p + 2] < -80.0 { g[p] = 0.0 }
+        }
+        i += 1
+    }
+}
+
+/// Entry point; reaches every export so the linker keeps them.
+@export("heist_root")
+pub fn root(flag: u32) -> u32 {
+    if flag == 0x4257_4f50 {
+        let g: [f32; 300] = [0.0f32; 300]
+        heist_init(mut g, 640.0, 1)
+        heist_step(mut g, 0.0, 0.0, 0, 0.0, 0.0, 0.016)
+    }
+    return 0x4257_4f50
+}

@@ -1,0 +1,169 @@
+/// Clot: eat viruses to grow, but a big cell blocks the artery.
+/// State: 80 x, 81 y, 82 radius, 83 vx, 84 vy, 85 scroll, 86 pressure, 87 next virus.
+/// Viruses from 100 as (radius, offset across, y, spin). Red cells from 240 as (offset, y, size, spin).
+/// Events: 1 eaten (value: big), 2 burst, 3 hurt, 4 escaped, 5 empty burst.
+namespace clot
+
+const LEN: u64 = 400
+const V: u64 = 100
+const V_N: u64 = 32
+const R: u64 = 240
+const R_N: u64 = 34
+
+pub fn middle(g: [f32], y: f32) -> f32 {
+    let d: f32 = y - g[85]
+    return 240.0 + std.f32.sin(d * 0.006) * 46.0 + std.f32.sin(d * 0.0023) * 30.0
+}
+
+pub fn half_width(g: [f32], y: f32) -> f32 {
+    return 150.0 + std.f32.sin((y - g[85]) * 0.0041) * 34.0 - std.num.min(24.0, g[2] * 0.25)
+}
+
+priv fn spawn(mut g: [f32]) {
+    let chance: f32 = std.num.min(0.4, 0.1 + g[2] * 0.005)
+    let big: bool = kit.rnd(mut g) < chance
+    let i: u64 = 0
+    while i < V_N {
+        let p: u64 = V + i * 4
+        if g[p] == 0.0 {
+            g[p] = if big { kit.range(mut g, 22.0, 34.0) } else { kit.range(mut g, 8.0, 14.0) }
+            g[p + 1] = kit.range(mut g, -0.75, 0.75)
+            g[p + 2] = -30.0
+            g[p + 3] = kit.rnd(mut g) * 6.0
+            return
+        }
+        i += 1
+    }
+}
+
+/// Shrinks the cell and destroys every virus near it.
+priv fn burst(mut g: [f32]) {
+    if g[82] <= 20.0 {
+        kit.emit(mut g, 5.0, g[80], g[81], 0.0)
+        return
+    }
+    kit.emit(mut g, 2.0, g[80], g[81], 0.0)
+    let reach: f32 = g[82] * 3.2
+    let i: u64 = 0
+    while i < V_N {
+        let p: u64 = V + i * 4
+        if g[p] > 0.0 {
+            let y: f32 = g[p + 2]
+            let x: f32 = middle(g, y) + g[p + 1] * half_width(g, y)
+            if kit.dist(x, y, g[80], g[81]) < reach {
+                g[p] = 0.0
+                g[3] = g[3] + 1.0
+                kit.emit(mut g, 1.0, x, y, 0.0)
+            }
+        }
+        i += 1
+    }
+    g[82] = 16.0
+}
+
+priv fn viruses(mut g: [f32], speed: f32, dt: f32) {
+    let i: u64 = 0
+    while i < V_N {
+        let p: u64 = V + i * 4
+        let r: f32 = g[p]
+        if r > 0.0 {
+            let big: bool = r > 18.0
+            let pace: f32 = if big { 0.8 } else { 1.05 }
+            g[p + 2] = g[p + 2] + speed * pace * dt
+            g[p + 3] = g[p + 3] + dt
+            let y: f32 = g[p + 2]
+            let x: f32 = middle(g, y) + g[p + 1] * half_width(g, y)
+            if kit.dist(x, y, g[80], g[81]) < g[82] + r * 0.7 {
+                g[p] = 0.0
+                if r < g[82] * 1.05 {
+                    g[3] = g[3] + 1.0
+                    g[82] = g[82] + (if big { 5.0 } else { 2.6 })
+                    kit.emit(mut g, 1.0, x, y, 1.0)
+                } else {
+                    g[86] = g[86] + 16.0
+                    g[82] = std.num.max(15.0, g[82] - 4.0)
+                    kit.emit(mut g, 3.0, x, y, 0.0)
+                }
+            } else if y > g[1] + 30.0 {
+                g[p] = 0.0
+                g[86] = g[86] + (if big { 14.0 } else { 8.0 })
+                kit.emit(mut g, 4.0, x, y, 0.0)
+            }
+        }
+        i += 1
+    }
+}
+
+priv fn red_cells(mut g: [f32], speed: f32, block: f32, dt: f32) {
+    let flow: f32 = 1.0 - std.num.min(0.75, block * 1.6)
+    let i: u64 = 0
+    while i < R_N {
+        let p: u64 = R + i * 4
+        g[p + 1] = g[p + 1] + speed * g[p + 2] * flow * dt
+        g[p + 3] = g[p + 3] + dt
+        if g[p + 1] > g[1] + 20.0 {
+            g[p + 1] = -20.0
+            g[p] = kit.range(mut g, -0.85, 0.85)
+        }
+        i += 1
+    }
+}
+
+@export("clot_init")
+pub fn clot_init(mut g: [f32], h: f32, seed: u32) {
+    if g.len() < LEN { return }
+    kit.reset(mut g, LEN, h, seed)
+    g[80] = 240.0
+    g[81] = h * 0.68
+    g[82] = 19.0
+    g[87] = 0.6
+    let i: u64 = 0
+    while i < R_N {
+        let p: u64 = R + i * 4
+        g[p] = kit.range(mut g, -0.85, 0.85)
+        g[p + 1] = kit.rnd(mut g) * h
+        g[p + 2] = kit.range(mut g, 0.8, 1.2)
+        g[p + 3] = kit.rnd(mut g) * kit.TAU
+        i += 1
+    }
+}
+
+@export("clot_step")
+pub fn clot_step(mut g: [f32], dx: f32, dy: f32, keys: u32, _px: f32, _py: f32, dt: f32) {
+    if g.len() < LEN { return }
+    if g[4] != 0.0 { return }
+    g[5] = 0.0
+    g[2] = g[2] + dt
+    let speed: f32 = 95.0 + std.num.min(110.0, g[2] * 1.6)
+    g[85] = g[85] + speed * dt
+    g[83] = kit.mix(g[83], dx * 300.0, 0.18)
+    g[84] = kit.mix(g[84], dy * 300.0, 0.18)
+    g[81] = kit.limit(g[81] + g[84] * dt, 70.0, g[1] - 40.0)
+    let m: f32 = middle(g, g[81])
+    let half: f32 = half_width(g, g[81])
+    g[80] = kit.limit(g[80] + g[83] * dt, m - half + g[82], m + half - g[82])
+    g[82] = std.num.max(15.0, g[82] - dt * 0.75)
+    g[87] = g[87] - dt
+    if g[87] <= 0.0 {
+        g[87] = kit.range(mut g, 0.45, 0.85) * std.num.max(0.45, 1.0 - g[2] * 0.006)
+        spawn(mut g)
+    }
+    let block: f32 = g[82] / half
+    let change: f32 = if block > 0.24 { (block - 0.24) * 150.0 } else { -5.0 }
+    g[86] = std.num.max(0.0, g[86] + change * dt)
+    if kit.has(keys, kit.TAP) { burst(mut g) }
+    viruses(mut g, speed, dt)
+    red_cells(mut g, speed, block, dt)
+    if g[86] >= 100.0 { g[4] = 1.0 }
+}
+
+/// Entry point; reaches every export so the linker keeps them.
+@export("clot_root")
+pub fn root(flag: u32) -> u32 {
+    if flag == 0x4257_4f50 {
+        let g: [f32; 400] = [0.0f32; 400]
+        clot_init(mut g, 640.0, 1)
+        clot_step(mut g, 0.0, 0.0, 0, 0.0, 0.0, 0.016)
+    }
+    return 0x4257_4f50
+}

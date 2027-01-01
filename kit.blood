@@ -1,0 +1,76 @@
+/// Shared by six games. Header of the state array: 0 rng low half, 1 field height, 2 time,
+/// 3 score, 4 over (a reason code), 5 event count, 6..70 events as (kind, x, y, value),
+/// 70 rng high half. Each game keeps its own state from 80 up.
+namespace kit
+
+pub const TAU: f32 = 6.2831855
+pub const EVENT_N: u64 = 16
+
+/// Bits of the `keys` argument every game's step takes.
+pub const TAP: u32 = 1
+pub const PRESS: u32 = 2
+pub const TAP_KEY: u32 = 4
+pub const POINTER: u32 = 8
+pub const DIGITAL: u32 = 16
+pub const MOUSE_AIM: u32 = 32
+
+/// Next random number in 0..1, from a 32-bit generator kept as two 16-bit halves.
+@overflow(wrap)
+pub fn rnd(mut g: [f32]) -> f32 {
+    let old: u32 = (g[70].to_u32() << 16) | g[0].to_u32()
+    let s: u32 = old * 1664525 + 1013904223
+    g[70] = (s >> 16).to_f32()
+    g[0] = (s & 65535).to_f32()
+    return (s >> 8).to_f32() / 16777216.0
+}
+
+pub fn range(mut g: [f32], a: f32, b: f32) -> f32 {
+    return a + rnd(mut g) * (b - a)
+}
+
+/// A random whole number in 0..n.
+pub fn below(mut g: [f32], n: f32) -> f32 {
+    return std.num.min(std.f32.floor(rnd(mut g) * n), n - 1.0)
+}
+
+/// Tells the host that something happened, so it can draw and play it. Extra events are dropped.
+pub fn emit(mut g: [f32], kind: f32, x: f32, y: f32, value: f32) {
+    let n: u64 = g[5].to_u64()
+    if n >= EVENT_N { return }
+    let p: u64 = 6 + n * 4
+    g[p] = kind
+    g[p + 1] = x
+    g[p + 2] = y
+    g[p + 3] = value
+    g[5] = g[5] + 1.0
+}
+
+pub fn has(keys: u32, bit: u32) -> bool {
+    return (keys & bit) != 0
+}
+
+pub fn limit(v: f32, lo: f32, hi: f32) -> f32 {
+    return std.num.max(lo, std.num.min(v, hi))
+}
+
+pub fn mix(a: f32, b: f32, t: f32) -> f32 {
+    return a + (b - a) * t
+}
+
+pub fn dist(ax: f32, ay: f32, bx: f32, by: f32) -> f32 {
+    let dx: f32 = ax - bx
+    let dy: f32 = ay - by
+    return std.f32.sqrt(dx * dx + dy * dy)
+}
+
+/// Clears `len` cells and sets the header.
+pub fn reset(mut g: [f32], len: u64, h: f32, seed: u32) {
+    let i: u64 = 0
+    while i < len {
+        g[i] = 0.0
+        i += 1
+    }
+    g[0] = (seed & 65535).to_f32()
+    g[70] = (seed >> 16).to_f32()
+    g[1] = h
+}

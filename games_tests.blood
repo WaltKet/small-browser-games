@@ -1,0 +1,170 @@
+namespace arcade_tests
+
+test "clot survives 60 seconds of random input from 20 seeds" {
+    for seed in 1..21 {
+        let g: [f32; 400] = [0.0f32; 400]
+        let r: [f32; 80] = [0.0f32; 80]
+        kit.reset(mut r, 71, 0.0, seed.to_u32() * 7919)
+        clot.clot_init(mut g, 700.0, seed.to_u32())
+        for _ in 0..3600 {
+            let dx: f32 = kit.range(mut r, -1.0, 1.0)
+            let dy: f32 = kit.range(mut r, -1.0, 1.0)
+            let keys: u32 = if kit.rnd(mut r) < 0.03 { 7 } else { 16 }
+            clot.clot_step(mut g, dx, dy, keys, 240.0, 100.0, 0.016666668)
+        }
+        assert g[2] > 0.0
+        assert g[80] == g[80]
+        assert g[3] >= 0.0
+    }
+}
+
+test "orbit survives 60 seconds of random input from 20 seeds" {
+    for seed in 1..21 {
+        let g: [f32; 400] = [0.0f32; 400]
+        let r: [f32; 80] = [0.0f32; 80]
+        kit.reset(mut r, 71, 0.0, seed.to_u32() * 7919)
+        orbit.orbit_init(mut g, 700.0, seed.to_u32())
+        for _ in 0..3600 {
+            let dx: f32 = kit.range(mut r, -1.0, 1.0)
+            let dy: f32 = kit.range(mut r, -1.0, 1.0)
+            let keys: u32 = if kit.rnd(mut r) < 0.03 { 7 } else { 16 }
+            orbit.orbit_step(mut g, dx, dy, keys, 240.0, 100.0, 0.016666668)
+        }
+        assert g[2] > 0.0
+        assert g[80] == g[80]
+        assert g[3] >= 0.0
+    }
+}
+
+test "light survives 60 seconds of random input from 20 seeds" {
+    for seed in 1..21 {
+        let g: [f32; 180] = [0.0f32; 180]
+        let r: [f32; 80] = [0.0f32; 80]
+        kit.reset(mut r, 71, 0.0, seed.to_u32() * 7919)
+        light.light_init(mut g, 700.0, seed.to_u32())
+        for _ in 0..3600 {
+            let dx: f32 = kit.range(mut r, -1.0, 1.0)
+            let dy: f32 = kit.range(mut r, -1.0, 1.0)
+            let keys: u32 = if kit.rnd(mut r) < 0.03 { 7 } else { 16 }
+            light.light_step(mut g, dx, dy, keys, 240.0, 100.0, 0.016666668)
+        }
+        assert g[2] > 0.0
+        assert g[80] == g[80]
+        assert g[3] >= 0.0
+    }
+}
+
+test "heist survives 60 seconds of random input from 20 seeds" {
+    for seed in 1..21 {
+        let g: [f32; 300] = [0.0f32; 300]
+        let r: [f32; 80] = [0.0f32; 80]
+        kit.reset(mut r, 71, 0.0, seed.to_u32() * 7919)
+        heist.heist_init(mut g, 700.0, seed.to_u32())
+        for _ in 0..3600 {
+            let dx: f32 = kit.range(mut r, -1.0, 1.0)
+            let dy: f32 = kit.range(mut r, -1.0, 1.0)
+            let keys: u32 = if kit.rnd(mut r) < 0.03 { 7 } else { 16 }
+            heist.heist_step(mut g, dx, dy, keys, 240.0, 100.0, 0.016666668)
+        }
+        assert g[2] > 0.0
+        assert g[80] == g[80]
+        assert g[3] >= 0.0
+    }
+}
+
+test "bullet survives 60 seconds of random input from 20 seeds" {
+    for seed in 1..21 {
+        let g: [f32; 320] = [0.0f32; 320]
+        let r: [f32; 80] = [0.0f32; 80]
+        kit.reset(mut r, 71, 0.0, seed.to_u32() * 7919)
+        bullet.bullet_init(mut g, 700.0, seed.to_u32())
+        for _ in 0..3600 {
+            let dx: f32 = kit.range(mut r, -1.0, 1.0)
+            let dy: f32 = kit.range(mut r, -1.0, 1.0)
+            let keys: u32 = if kit.rnd(mut r) < 0.03 { 7 } else { 16 }
+            bullet.bullet_step(mut g, dx, dy, keys, 240.0, 100.0, 0.016666668)
+        }
+        assert g[2] > 0.0
+        assert g[80] == g[80]
+        assert g[3] >= 0.0
+    }
+}
+
+test "kitchen survives 60 seconds of random input from 20 seeds" {
+    for seed in 1..21 {
+        let g: [f32; 200] = [0.0f32; 200]
+        let r: [f32; 80] = [0.0f32; 80]
+        kit.reset(mut r, 71, 0.0, seed.to_u32() * 7919)
+        kitchen.kitchen_init(mut g, 700.0, seed.to_u32())
+        for _ in 0..3600 {
+            let dx: f32 = kit.range(mut r, -1.0, 1.0)
+            let dy: f32 = kit.range(mut r, -1.0, 1.0)
+            let keys: u32 = if kit.rnd(mut r) < 0.03 { 7 } else { 16 }
+            kitchen.kitchen_step(mut g, dx, dy, keys, 240.0, 100.0, 0.016666668)
+        }
+        assert g[2] > 0.0
+        assert g[80] == g[80]
+        assert g[3] >= 0.0
+    }
+}
+
+test "clot: standing still ends in a flatline" {
+    let g: [f32; 400] = [0.0f32; 400]
+    clot.clot_init(mut g, 700.0, 3)
+    for _ in 0..7200 { clot.clot_step(mut g, 0.0, 0.0, 0, 0.0, 0.0, 0.016666668) }
+    assert g[4] == 1.0
+}
+
+test "orbit: never leaving gets you busted" {
+    let g: [f32; 400] = [0.0f32; 400]
+    orbit.orbit_init(mut g, 700.0, 3)
+    for _ in 0..1200 { orbit.orbit_step(mut g, 0.0, 0.0, 0, 0.0, 0.0, 0.016666668) }
+    assert g[4] == 2.0
+}
+
+test "bullet: a straight shot clears room one and the next room loads" {
+    let g: [f32; 320] = [0.0f32; 320]
+    bullet.bullet_init(mut g, 640.0, 3)
+    bullet.bullet_step(mut g, 0.0, 0.0, 1, 260.0, 140.0, 0.016666668)
+    for _ in 0..60 { bullet.bullet_step(mut g, 0.0, 0.0, 0, 0.0, 0.0, 0.016666668) }
+    assert g[3] == 1.0
+    assert g[91] == 1.0
+}
+
+test "bullet: nobody starts inside a wall" {
+    let g: [f32; 320] = [0.0f32; 320]
+    bullet.bullet_init(mut g, 640.0, 3)
+    for room in 0..10 {
+        bullet.go_to(mut g, room.to_f32())
+        assert !bullet.blocked(g, g[80], g[81], 11.0)
+        for i in 0..6 {
+            let p: u64 = 130 + i * 7
+            if g[p] > 0.0 { assert !bullet.blocked(g, g[p + 1], g[p + 2], 12.0) }
+        }
+    }
+}
+
+test "kitchen: an ignored customer costs a life" {
+    let g: [f32; 200] = [0.0f32; 200]
+    kitchen.kitchen_init(mut g, 700.0, 3)
+    g[84] = 0.01
+    kitchen.kitchen_step(mut g, 0.0, 0.0, 0, 0.0, 0.0, 0.016666668)
+    assert g[86] == 2.0
+}
+
+test "light: doing nothing loses" {
+    let g: [f32; 180] = [0.0f32; 180]
+    light.light_init(mut g, 700.0, 3)
+    for _ in 0..1800 { light.light_step(mut g, 0.0, 0.0, 0, 0.0, 0.0, 0.016666668) }
+    assert g[4] > 0.0
+}
+
+test "heist: a crash costs twelve" {
+    let g: [f32; 300] = [0.0f32; 300]
+    heist.heist_init(mut g, 700.0, 3)
+    g[90] = 1.0
+    g[91] = 240.0
+    g[92] = 210.0
+    heist.heist_step(mut g, 0.0, 0.0, 0, 0.0, 0.0, 0.016666668)
+    assert g[82] == 38.0
+}

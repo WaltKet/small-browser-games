@@ -1,0 +1,164 @@
+/// Echo: the whole rule set, with no imports and no allocation.
+///
+/// The host owns one flat `[f32]` and lends it to every call. Each step records the player's
+/// position. After LOOP steps the recording becomes a ghost, and every ghost replays its own
+/// recording in time with the current loop.
+///
+/// Header: 0 rng, 1 height, 2 x, 3 y, 4 vx, 5 vy, 6 clock, 7 ghosts, 8 score, 9 events,
+/// 10 hit x, 11 hit y, 12 over, 13 next ghost slot. Dots: x, y pairs from 16.
+/// Events (bits): 1 dot, 2 new ghost, 4 countdown tick, 8 caught.
+namespace echo
+
+const STATE_LEN: u64 = 15632
+const LOOP: u64 = 600
+const DOTS: u64 = 16
+const DOT_N: u64 = 3
+const REC: u64 = 32
+const GHOSTS: u64 = 1232
+const GHOST_N: u64 = 12
+const TRACK: u64 = 1200
+const W: f32 = 480.0
+const TOP: f32 = 62.0
+const DT: f32 = 0.016666668
+
+/// Next random number in 0..1. The seed stays below 65537, so an f32 holds it exactly.
+priv fn rnd(mut g: [f32]) -> f32 {
+    let s: u32 = (g[0].to_u32() * 75 + 74) % 65537
+    g[0] = s.to_f32()
+    return s.to_f32() / 65537.0
+}
+
+priv fn limit(v: f32, lo: f32, hi: f32) -> f32 {
+    return std.num.max(lo, std.num.min(v, hi))
+}
+
+priv fn close(ax: f32, ay: f32, bx: f32, by: f32, r: f32) -> bool {
+    let dx: f32 = ax - bx
+    let dy: f32 = ay - by
+    return dx * dx + dy * dy < r * r
+}
+
+priv fn signal(mut g: [f32], bit: u32) {
+    let e: u32 = g[9].to_u32()
+    g[9] = (e | bit).to_f32()
+}
+
+/// Whether a dot at (x, y) would sit on the player or crowd another dot.
+priv fn crowded(g: [f32], skip: u64, x: f32, y: f32) -> bool {
+    if close(x, y, g[2], g[3], 90.0) { return true }
+    let i: u64 = 0
+    while i < DOT_N {
+        if i != skip {
+            if close(x, y, g[DOTS + i * 2], g[DOTS + i * 2 + 1], 70.0) { return true }
+        }
+        i += 1
+    }
+    return false
+}
+
+priv fn place_dot(mut g: [f32], i: u64) {
+    let tries: u64 = 0
+    while tries < 25 {
+        let x: f32 = 36.0 + rnd(mut g) * (W - 72.0)
+        let y: f32 = TOP + 34.0 + rnd(mut g) * (g[1] - TOP - 74.0)
+        g[DOTS + i * 2] = x
+        g[DOTS + i * 2 + 1] = y
+        if !crowded(g, i, x, y) { return }
+        tries += 1
+    }
+}
+
+/// Copies the finished recording into the next ghost slot, reusing the oldest when full.
+priv fn keep_recording(mut g: [f32]) {
+    let slot: u64 = g[13].to_u64()
+    let base: u64 = GHOSTS + slot * TRACK
+    let i: u64 = 0
+    while i < TRACK {
+        g[base + i] = g[REC + i]
+        i += 1
+    }
+    let next: u64 = slot + 1
+    g[13] = if next == GHOST_N { 0.0 } else { next.to_f32() }
+    g[7] = std.num.min(g[7] + 1.0, 12.0)
+    g[6] = 0.0
+    signal(mut g, 2)
+}
+
+priv fn touching_ghost(g: [f32], clock: u64) -> bool {
+    let count: u64 = g[7].to_u64()
+    let k: u64 = 0
+    while k < count {
+        let p: u64 = GHOSTS + k * TRACK + clock * 2
+        if close(g[2], g[3], g[p], g[p + 1], 23.0) { return true }
+        k += 1
+    }
+    return false
+}
+
+/// Clears the array and starts a game on a field `h` units tall.
+@export("echo_init")
+pub fn echo_init(mut g: [f32], h: f32, seed: u32) {
+    if g.len() < STATE_LEN { return }
+    let i: u64 = 0
+    while i < STATE_LEN {
+        g[i] = 0.0
+        i += 1
+    }
+    g[0] = (seed % 65537).to_f32()
+    g[1] = h
+    g[2] = W * 0.5
+    g[3] = h * 0.6
+    let d: u64 = 0
+    while d < DOT_N {
+        place_dot(mut g, d)
+        d += 1
+    }
+}
+
+/// Advances one 60 Hz step. (dx, dy) is the stick, with length up to 1.
+@export("echo_step")
+pub fn echo_step(mut g: [f32], dx: f32, dy: f32) {
+    if g.len() < STATE_LEN { return }
+    if g[12] != 0.0 { return }
+    g[4] = g[4] + (dx * 245.0 - g[4]) * 0.25
+    g[5] = g[5] + (dy * 245.0 - g[5]) * 0.25
+    g[2] = limit(g[2] + g[4] * DT, 16.0, W - 16.0)
+    g[3] = limit(g[3] + g[5] * DT, TOP + 16.0, g[1] - 16.0)
+    let at: u64 = g[6].to_u64()
+    g[REC + at * 2] = g[2]
+    g[REC + at * 2 + 1] = g[3]
+    g[6] = g[6] + 1.0
+    let i: u64 = 0
+    while i < DOT_N {
+        let x: f32 = g[DOTS + i * 2]
+        let y: f32 = g[DOTS + i * 2 + 1]
+        if close(x, y, g[2], g[3], 24.0) {
+            g[8] = g[8] + 1.0
+            g[10] = x
+            g[11] = y
+            signal(mut g, 1)
+            place_dot(mut g, i)
+        }
+        i += 1
+    }
+    if g[6].to_u64() >= LOOP { keep_recording(mut g) }
+    let clock: u64 = g[6].to_u64()
+    if clock > LOOP - 180 && clock % 60 == 0 { signal(mut g, 4) }
+    if clock > 60 {
+        if touching_ghost(g, clock) {
+            g[12] = 1.0
+            signal(mut g, 8)
+        }
+    }
+}
+
+/// Entry point; reaches every export so the linker keeps them.
+@export("echo_root")
+pub fn root(flag: u32) -> u32 {
+    if flag == 0x4257_4f50 {
+        let g: [f32; 15632] = [0.0f32; 15632]
+        echo_init(mut g, 640.0, 1)
+        echo_step(mut g, 0.0, 0.0)
+    }
+    return 0x4257_4f50
+}

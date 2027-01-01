@@ -1,0 +1,22 @@
+name: Build games
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Clang and wasm-ld
+        run: sudo apt-get update && sudo apt-get install -y clang lld
+      - name: Install Blood
+        run: |
+          curl -fsSLo install.sh https://raw.githubusercontent.com/anomalyco/blood/v0.0.26/tools/install/install.sh
+          sh install.sh --version 0.0.26
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - name: Check, test and build
+        run: blood check && blood test && node build.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: games
+          path: web/*.html

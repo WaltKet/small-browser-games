@@ -1,0 +1,29 @@
+namespace echo
+
+test "a new game has no ghosts and three separate dots" {
+    let g: [f32; 15632] = [0.0f32; 15632]
+    echo_init(mut g, 640.0, 7)
+    assert g[7] == 0.0
+    assert g[8] == 0.0
+    assert g[16] > 0.0
+    assert g[18] > 0.0
+    assert g[20] > 0.0
+}
+
+test "after one loop the first ghost starts where the player started" {
+    let g: [f32; 15632] = [0.0f32; 15632]
+    echo_init(mut g, 640.0, 7)
+    echo_step(mut g, 1.0, 0.0)
+    let x: f32 = g[2]
+    for _ in 1..600 { echo_step(mut g, 1.0, 0.0) }
+    assert g[7] == 1.0
+    assert g[6] == 0.0
+    assert g[1232] == x
+}
+
+test "standing still on your own echo ends the game" {
+    let g: [f32; 15632] = [0.0f32; 15632]
+    echo_init(mut g, 640.0, 7)
+    for _ in 0..700 { echo_step(mut g, 0.0, 0.0) }
+    assert g[12] == 1.0
+}

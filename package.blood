@@ -1,0 +1,9 @@
+/// The rules of seven small arcade games. No imports, no allocation: the host lends one f32 array.
+Package {
+    name: "arcade"
+    src: "."
+    entry: "clot.root"
+    caps: []
+    test_caps: []
+    ffi: Ffi { symbols: ["clot_*", "bullet_*", "orbit_*", "kitchen_*", "light_*", "heist_*", "echo_*"] }
+}

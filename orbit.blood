@@ -1,0 +1,157 @@
+/// Orbit Thief: leave orbit, catch the next planet, take its moons, outrun the police.
+/// State: 80 planet index, 81 in orbit, 82 angle, 83 x, 84 y, 85 vx, 86 vy, 87 planet just left,
+/// 88 flight time, 89 camera, 90 police line, 91 planets made.
+/// Planets from 100 in a ring of 16, 18 cells each: index, x, y, radius, orbit, direction, ringed,
+/// spare, then three moons as (alive, angle, speed).
+/// Events: 1 launch, 2 land, 3 moon stolen. Over: 1 lost in space, 2 busted.
+namespace orbit
+
+const LEN: u64 = 400
+const L: u64 = 100
+const L_N: u64 = 16
+const CELL: u64 = 18
+
+pub fn slot(i: f32) -> u64 {
+    return L + (i.to_u64() % L_N) * CELL
+}
+
+priv fn add_planet(mut g: [f32]) {
+    let i: f32 = g[91]
+    let q: u64 = slot(i - 1.0)
+    let p: u64 = slot(i)
+    let r: f32 = kit.range(mut g, 20.0, 34.0) - std.num.min(8.0, i * 0.2)
+    let side: f32 = if kit.rnd(mut g) < 0.5 { -1.0 } else { 1.0 }
+    let x: f32 = kit.limit(g[q + 1] + side * kit.range(mut g, 60.0, 170.0), 95.0, 385.0)
+    let y: f32 = g[q + 2] - kit.range(mut g, 165.0, 205.0)
+    let way: f32 = -1.0 * g[q + 5]
+    g[p] = i
+    g[p + 1] = x
+    g[p + 2] = y
+    g[p + 3] = r
+    g[p + 4] = r + kit.range(mut g, 24.0, 32.0)
+    g[p + 5] = way
+    g[p + 6] = if kit.rnd(mut g) < 0.35 { 1.0 } else { 0.0 }
+    let moons: f32 = std.num.max(1.0, kit.below(mut g, 4.0))
+    let k: u64 = 0
+    while k < 3 {
+        let m: u64 = p + 8 + k * 3
+        g[m] = if k.to_f32() < moons { 1.0 } else { 0.0 }
+        g[m + 1] = kit.rnd(mut g) * kit.TAU
+        g[m + 2] = kit.range(mut g, 0.5, 1.0) * (if k == 1 { 1.0 } else { -1.0 })
+        k += 1
+    }
+    g[91] = i + 1.0
+}
+
+/// Flies in a straight line until another planet's orbit catches the ship.
+priv fn fly(mut g: [f32], dt: f32) {
+    g[88] = g[88] + dt
+    g[83] = g[83] + g[85] * dt
+    g[84] = g[84] + g[86] * dt
+    let n: u64 = 0
+    while n < L_N {
+        let p: u64 = L + n * CELL
+        let own: bool = g[p] == g[87] && g[88] < 0.5
+        if g[p + 4] > 0.0 && !own {
+            let dx: f32 = g[83] - g[p + 1]
+            let dy: f32 = g[84] - g[p + 2]
+            let reach: f32 = g[p + 4] + 3.0
+            if dx * dx + dy * dy < reach * reach {
+                g[81] = 1.0
+                g[80] = g[p]
+                g[82] = std.f32.atan2(dy, dx)
+                g[p + 5] = if dx * g[86] - dy * g[85] > 0.0 { 1.0 } else { -1.0 }
+                kit.emit(mut g, 2.0, g[83], g[84], 0.0)
+                while g[91] < g[80] + 7.0 { add_planet(mut g) }
+                return
+            }
+        }
+        n += 1
+    }
+    if g[83] < -20.0 || g[83] > 500.0 || g[84] < g[89] - 60.0 || g[84] > g[89] + g[1] + 40.0 { g[4] = 1.0 }
+}
+
+priv fn moons(mut g: [f32], dt: f32) {
+    let n: u64 = 0
+    while n < L_N {
+        let p: u64 = L + n * CELL
+        if g[p + 4] > 0.0 {
+            let k: u64 = 0
+            while k < 3 {
+                let m: u64 = p + 8 + k * 3
+                if g[m] > 0.0 {
+                    g[m + 1] = g[m + 1] + g[m + 2] * dt
+                    let x: f32 = g[p + 1] + std.f32.cos(g[m + 1]) * g[p + 4]
+                    let y: f32 = g[p + 2] + std.f32.sin(g[m + 1]) * g[p + 4]
+                    if kit.dist(x, y, g[83], g[84]) < 17.0 {
+                        g[m] = 0.0
+                        g[3] = g[3] + 1.0
+                        kit.emit(mut g, 3.0, x, y - g[89], 0.0)
+                    }
+                }
+                k += 1
+            }
+        }
+        n += 1
+    }
+}
+
+@export("orbit_init")
+pub fn orbit_init(mut g: [f32], h: f32, seed: u32) {
+    if g.len() < LEN { return }
+    kit.reset(mut g, LEN, h, seed)
+    g[L + 1] = 240.0
+    g[L + 3] = 32.0
+    g[L + 4] = 62.0
+    g[L + 5] = 1.0
+    g[L + 6] = 1.0
+    g[91] = 1.0
+    while g[91] < 7.0 { add_planet(mut g) }
+    g[81] = 1.0
+    g[83] = 302.0
+    g[89] = h * -0.68
+    g[90] = 260.0
+}
+
+@export("orbit_step")
+pub fn orbit_step(mut g: [f32], _dx: f32, _dy: f32, keys: u32, _px: f32, _py: f32, dt: f32) {
+    if g.len() < LEN { return }
+    if g[4] != 0.0 { return }
+    g[5] = 0.0
+    g[2] = g[2] + dt
+    if g[81] != 0.0 {
+        let p: u64 = slot(g[80])
+        let speed: f32 = 2.5 + std.num.min(1.3, g[80] * 0.03)
+        let way: f32 = g[p + 5]
+        g[82] = g[82] + way * speed * dt * (56.0 / g[p + 4])
+        g[83] = g[p + 1] + std.f32.cos(g[82]) * g[p + 4]
+        g[84] = g[p + 2] + std.f32.sin(g[82]) * g[p + 4]
+        if kit.has(keys, kit.PRESS) {
+            g[85] = std.f32.sin(g[82]) * way * -430.0
+            g[86] = std.f32.cos(g[82]) * way * 430.0
+            g[81] = 0.0
+            g[87] = g[80]
+            g[88] = 0.0
+            kit.emit(mut g, 1.0, g[83], g[84], 0.0)
+        }
+    } else {
+        fly(mut g, dt)
+        if g[4] != 0.0 { return }
+    }
+    moons(mut g, dt)
+    g[89] = kit.mix(g[89], std.num.min(g[89], g[84] - g[1] * 0.62), 0.08)
+    g[90] = g[90] - (26.0 + std.num.min(200.0, g[2] * 1.15)) * dt
+    g[90] = std.num.min(g[90], g[89] + g[1] + 70.0)
+    if g[84] > g[90] - 14.0 { g[4] = 2.0 }
+}
+
+/// Entry point; reaches every export so the linker keeps them.
+@export("orbit_root")
+pub fn root(flag: u32) -> u32 {
+    if flag == 0x4257_4f50 {
+        let g: [f32; 400] = [0.0f32; 400]
+        orbit_init(mut g, 640.0, 1)
+        orbit_step(mut g, 0.0, 0.0, 0, 0.0, 0.0, 0.016)
+    }
+    return 0x4257_4f50
+}
